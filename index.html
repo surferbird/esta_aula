@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Aula Stats</title>
+<meta name="claude:search" content="Aula Stats es una app para profesores que registra notas de exámenes de forma anónima, solo con número de alumno. Se organiza por curso, asignatura y examen, con tabla tipo hoja de cálculo y un panel de estadísticas con gráficos. Diseño minimalista claro y oscuro, en español.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<script src="https://cdn.tailwindcss.com/3.4.17"></script>
+<script src="https://cdn.jsdelivr.net/npm/react@18.3.1/umd/react.production.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/react-dom@18.3.1/umd/react-dom.production.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/prop-types@15.8.1/prop-types.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/react-is@18.3.1/umd/react-is.production.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/recharts@2.12.7/umd/Recharts.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/htm@3.1.1/dist/htm.js"></script>
+<style>
+:root{--bg:#F5F5F7;--tx:#1D1D1F;--mu:#6E6E73;--cd:#fff;--ln:#D2D2D7;--ac:#0071E3;--nv:rgba(245,245,247,.8);--sh:0 4px 24px rgba(0,0,0,.06);box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#000;--tx:#F5F5F7;--mu:#98989D;--cd:#1C1C1E;--ln:#38383A;--ac:#2997FF;--nv:rgba(0,0,0,.75);--sh:0 4px 24px rgba(0,0,0,.5)}}
+:root[data-theme="dark"]{--bg:#000;--tx:#F5F5F7;--mu:#98989D;--cd:#1C1C1E;--ln:#38383A;--ac:#2997FF;--nv:rgba(0,0,0,.75);--sh:0 4px 24px rgba(0,0,0,.5)}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--tx);font-family:-apple-system,"SF Pro Text","SF Pro",Inter,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+.mu{color:var(--mu)}
+.card{background:var(--cd);border-radius:20px;box-shadow:var(--sh);padding:20px;transition:all .2s}
+.nav{position:sticky;top:0;z-index:20;background:var(--nv);backdrop-filter:saturate(180%) blur(20px);-webkit-backdrop-filter:saturate(180%) blur(20px);border-bottom:1px solid var(--ln);padding-top:env(safe-area-inset-top,0px)}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:30;background:var(--nv);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px)}
+.btn{border:0;border-radius:999px;padding:8px 16px;font:inherit;font-size:14px;cursor:pointer;background:var(--ac);color:#fff;transition:all .2s}
+.btn:hover{opacity:.85}.btn.s{background:transparent;color:var(--ac);box-shadow:inset 0 0 0 1px var(--ln)}.btn.s.on{background:var(--ac);color:#fff}
+.btn.d{background:transparent;color:#FF3B30;box-shadow:inset 0 0 0 1px var(--ln)}
+.in{background:var(--bg);color:var(--tx);border:1px solid transparent;border-radius:12px;padding:8px 12px;font:inherit;font-size:15px;outline:none;transition:all .2s;min-width:0}
+.in:focus{border-color:var(--ac);box-shadow:0 0 0 3px rgba(0,113,227,.25)}
+.in.err{border-color:#FF3B30;background:rgba(255,59,48,.12)}
+table{border-collapse:separate;border-spacing:0}
+th,td{padding:4px;text-align:center}
+.sk{position:sticky;left:0;background:var(--cd);z-index:1}
+h1{font-weight:300;letter-spacing:-.02em}
+.dd{position:absolute;z-index:15;left:0;right:0;top:100%;margin-top:4px;background:var(--cd);border-radius:14px;box-shadow:0 8px 32px rgba(0,0,0,.18);padding:6px;max-height:240px;overflow:auto}
+.dd button{display:block;width:100%;text-align:left;border:0;background:transparent;color:var(--tx);padding:8px 10px;border-radius:10px;font:inherit;font-size:14px;cursor:pointer}
+.dd button:hover{background:var(--bg)}
+:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+const h=htm.bind(React.createElement),{useState,useEffect,useMemo}=React,R=Recharts;
+const uid=()=>Math.random().toString(36).slice(2,9),KEY='aulastats:v1';
+const empty={courses:[],subjects:[],exams:[],grades:{},th:5};
+const COL=['#0071E3','#34C759','#FF9F0A','#AF52DE','#FF375F','#64D2FF'];
+const parse=(s,max)=>{if(s==null||String(s).trim()==='')return{v:null};const n=Number(String(s).trim().replace(',','.'));return(!isFinite(n)||n<0||n>max)?{err:1}:{v:n}};
+const f=x=>x==null?'—':String(Math.round(x*100)/100).replace('.',',');
+const q=(a,p)=>{const i=(a.length-1)*p,l=Math.floor(i);return a[l]+(a[Math.ceil(i)]-a[l])*(i-l)};
+const stats=(vals,th,tot)=>{const n=vals.length;if(!n)return{n:0,np:tot};const a=[...vals].sort((x,y)=>x-y),m=a.reduce((s,x)=>s+x,0)/n,c={};
+a.forEach(x=>{const k=Math.round(x*10)/10;c[k]=(c[k]||0)+1});const mx=Math.max(...Object.values(c)),mo=Object.keys(c).filter(k=>c[k]===mx).map(Number),ap=a.filter(x=>x>=th).length;
+return{n,np:tot-n,mean:m,med:q(a,.5),mode:mo.length>3?'—':mo.map(f).join(' / '),max:a[n-1],min:a[0],sd:Math.sqrt(a.reduce((s,x)=>s+(x-m)**2,0)/n),range:a[n-1]-a[0],q1:q(a,.25),q3:q(a,.75),pass:ap/n*100,fail:100-ap/n*100}};
+const bins=v=>{const b=Array.from({length:10},(_,i)=>({t:i+'–'+(i+1),n:0}));v.forEach(x=>b[Math.min(9,Math.floor(x))].n++);return b};
+const rmEx=(d,es)=>{const g={...d.grades};es.forEach(x=>delete g[x]);return{...d,exams:d.exams.filter(e=>!es.includes(e.id)),grades:g}};
+const tk={fill:'var(--mu)',fontSize:12},tt={background:'var(--cd)',border:'none',borderRadius:12,boxShadow:'0 8px 32px rgba(0,0,0,.18)',color:'var(--tx)'};
+
+function Pick({items,value,onSel,onNew,onRen,onDel,ph}){
+ const[t,setT]=useState(''),[o,setO]=useState(false),[cf,setCf]=useState(false);
+ const cur=items.find(i=>i.id===value);
+ useEffect(()=>{setT(cur?cur.name:'');setCf(false)},[value,cur&&cur.name]);
+ const k=t.trim().toLowerCase(),ex=items.find(i=>i.name.toLowerCase()===k),show=cur&&t===cur.name?items:items.filter(i=>i.name.toLowerCase().includes(k));
+ return h`<div style=${{position:'relative',flex:1,minWidth:200}}>
+  <div className="flex gap-2"><input className="in w-full" placeholder=${ph} value=${t} onFocus=${()=>setO(true)} onBlur=${()=>setTimeout(()=>setO(false),150)} onChange=${e=>{setT(e.target.value);setO(true)}} aria-label=${ph}/>
+  ${cur&&h`<button className=${'btn '+(cf?'':'d')} style=${cf?{background:'#FF3B30'}:{}} title="Borrar (con todo lo que contiene)" onClick=${()=>{if(cf){onDel(cur.id);setCf(false)}else setCf(true)}}>${cf?'¿Seguro?':'Borrar'}</button>`}</div>
+  ${o&&h`<div className="dd">
+   ${show.map(i=>h`<button key=${i.id} onMouseDown=${e=>{e.preventDefault();onSel(i.id);setO(false)}}>${i.name}</button>`)}
+   ${k&&!ex&&h`<button style=${{color:'var(--ac)'}} onMouseDown=${e=>{e.preventDefault();onNew(t.trim());setO(false)}}>+ Crear «${t.trim()}»</button>`}
+   ${k&&cur&&!ex&&h`<button style=${{color:'var(--ac)'}} onMouseDown=${e=>{e.preventDefault();onRen(cur.id,t.trim());setO(false)}}>✎ Renombrar a «${t.trim()}»</button>`}
+   ${!show.length&&!k&&h`<div className="mu text-sm p-2">Escribe un nombre para crear uno nuevo.</div>`}</div>`}</div>`}
+
+function Grid({db,setDb,course,subject}){
+ const exs=db.exams.filter(e=>e.subjectId===subject.id),n=course.n,[nm,setNm]=useState(''),[cd,setCd]=useState('');
+ const setN=v=>setDb(d=>({...d,courses:d.courses.map(c=>c.id===course.id?{...c,n:v}:c)}));
+ const patch=(id,p)=>setDb(d=>({...d,exams:d.exams.map(e=>e.id===id?{...e,...p}:e)}));
+ const put=(eid,i,v)=>setDb(d=>({...d,grades:{...d.grades,[eid]:{...(d.grades[eid]||{}),[i]:v}}}));
+ const go=(c,r)=>{const el=document.querySelector('[data-c="'+c+'"][data-r="'+r+'"]');if(el){el.focus();el.select&&el.select();return true}return false};
+ const kd=(e,c,r)=>{const k=e.key;if(k==='Enter'||k==='ArrowDown'){e.preventDefault();if(!go(c,r+1)&&k==='Enter'){setN(n+1);setTimeout(()=>go(c,r+1),40)}}else if(k==='ArrowUp'){e.preventDefault();go(c,r-1)}else if(k==='ArrowLeft'&&e.target.selectionStart===0){e.preventDefault();go(c-1,r)}else if(k==='ArrowRight'&&e.target.selectionEnd===e.target.value.length){e.preventDefault();go(c+1,r)}};
+ const paste=(e,c,r)=>{const t=e.clipboardData.getData('text');if(!/[\n\t]/.test(t.trim()))return;e.preventDefault();const rows=t.replace(/\r/g,'').split('\n');if(rows[rows.length-1]==='')rows.pop();
+  setDb(d=>{const g={...d.grades};let nn=n;rows.forEach((ln,i)=>{ln.split('\t').forEach((v,j)=>{const ex=exs[c+j];if(ex)g[ex.id]={...(g[ex.id]||{}),[r+i]:v.trim()}});nn=Math.max(nn,r+i)});return{...d,grades:g,courses:d.courses.map(x=>x.id===course.id?{...x,n:nn}:x)}})};
+ const add=()=>{if(!nm.trim())return;setDb(d=>({...d,exams:[...d.exams,{id:uid(),subjectId:subject.id,name:nm.trim(),date:cd,max:10}]}));setNm('');setCd('')};
+ const st=ex=>{const v=[];for(let i=1;i<=n;i++){const p=parse((db.grades[ex.id]||{})[i],ex.max);if(p.v!=null)v.push(p.v)}return v};
+ return h`<div className="card">
+  <div className="flex flex-wrap gap-2 items-center mb-4">
+   <input className="in" style=${{width:180}} placeholder="Nuevo examen (p. ej. Examen T1)" value=${nm} onChange=${e=>setNm(e.target.value)} onKeyDown=${e=>e.key==='Enter'&&add()}/>
+   <input type="date" className="in" value=${cd} onChange=${e=>setCd(e.target.value)} aria-label="Fecha opcional"/>
+   <button className="btn" onClick=${add}>Añadir examen</button>
+   <span className="flex-1"></span>
+   <button className="btn s" onClick=${()=>setN(n+1)}>+ Alumno</button>
+   <button className="btn s" onClick=${()=>{if(n>0){setDb(d=>{const g={...d.grades};Object.keys(g).forEach(k=>{if(g[k][n]!==undefined){g[k]={...g[k]};delete g[k][n]}});return{...d,grades:g,courses:d.courses.map(c=>c.id===course.id?{...c,n:n-1}:c)}})}}}>− Alumno</button></div>
+  ${!exs.length?h`<p className="mu py-8 text-center">Aún no hay exámenes en esta asignatura. Escribe un nombre arriba y pulsa «Añadir examen».</p>`:h`
+  <div style=${{overflowX:'auto'}}><table><thead><tr><th className="sk mu text-xs">Alumno nº</th>
+   ${exs.map(ex=>h`<th key=${ex.id} style=${{minWidth:130}}><div className="flex flex-col gap-1 p-1">
+     <input className="in text-center font-semibold" value=${ex.name} onChange=${e=>patch(ex.id,{name:e.target.value})} aria-label="Nombre del examen"/>
+     <input type="date" className="in text-xs" value=${ex.date||''} onChange=${e=>patch(ex.id,{date:e.target.value})}/>
+     <label className="mu text-xs flex items-center gap-1 justify-center">Máx. <input className="in text-center" style=${{width:56,padding:'4px'}} value=${ex.max} onChange=${e=>{const v=Number(e.target.value.replace(',','.'));patch(ex.id,{max:isFinite(v)&&v>0?v:10})}}/></label>
+     <${Del} onGo=${()=>setDb(d=>rmEx(d,[ex.id]))}/></div></th>`)}</tr></thead>
+   <tbody>${Array.from({length:n},(_,i)=>i+1).map(r=>h`<tr key=${r}><td className="sk mu text-sm">${r}</td>
+    ${exs.map((ex,c)=>{const val=(db.grades[ex.id]||{})[r]||'',p=parse(val,ex.max);return h`<td key=${ex.id}><input data-c=${c} data-r=${r} inputMode="decimal" className=${'in text-center w-full'+(p.err?' err':'')} style=${{maxWidth:110}} value=${val} title=${p.err?'Valor no válido: debe ser un número entre 0 y '+ex.max:''} aria-invalid=${!!p.err} onChange=${e=>put(ex.id,r,e.target.value)} onKeyDown=${e=>kd(e,c,r)} onPaste=${e=>paste(e,c,r)}/></td>`})}</tr>`)}
+    <tr><td className="sk mu text-xs">Media</td>${exs.map(ex=>{const v=st(ex);return h`<td key=${ex.id} className="text-sm font-semibold pt-3">${f(v.length?v.reduce((a,b)=>a+b,0)/v.length:null)}</td>`})}</tr>
+    <tr><td className="sk mu text-xs">No present.</td>${exs.map(ex=>h`<td key=${ex.id} className="mu text-sm">${n-st(ex).length}</td>`)}</tr></tbody></table></div>
+  <p className="mu text-xs mt-3">Consejo: Tab/Enter/flechas para moverte · pega una columna de Excel en una celda · deja la celda vacía si no se presentó · se admite coma o punto.</p>`}</div>`}
+
+function Del({onGo}){const[c,setC]=useState(false);useEffect(()=>{if(c){const t=setTimeout(()=>setC(false),3000);return()=>clearTimeout(t)}},[c]);return h`<button className="btn d" style=${{padding:'4px 10px',fontSize:12}} onClick=${()=>c?onGo():setC(true)}>${c?'¿Seguro?':'Borrar examen'}</button>`}
+
+function Data({db,setDb}){
+ const[dc,setDc]=useState(null),[ds,setDs]=useState(null);
+ const course=db.courses.find(c=>c.id===dc)||null,subs=db.subjects.filter(s=>s.courseId===dc),subject=subs.find(s=>s.id===ds)||null;
+ return h`<div className="flex flex-col gap-4">
+  <div className="card flex flex-wrap gap-3">
+   <div style=${{flex:1,minWidth:220}}><div className="mu text-xs mb-1 ml-1">Curso</div><${Pick} ph="Elige o crea un curso (2º ESO A)" items=${db.courses} value=${dc}
+     onSel=${id=>{setDc(id);setDs(null)}} onNew=${name=>{const id=uid();setDb(d=>({...d,courses:[...d.courses,{id,name,n:25}]}));setDc(id);setDs(null)}}
+     onRen=${(id,name)=>setDb(d=>({...d,courses:d.courses.map(c=>c.id===id?{...c,name}:c)}))}
+     onDel=${id=>{setDb(d=>{const ss=d.subjects.filter(s=>s.courseId===id).map(s=>s.id);const es=d.exams.filter(e=>ss.includes(e.subjectId)).map(e=>e.id);const x=rmEx(d,es);return{...x,courses:x.courses.filter(c=>c.id!==id),subjects:x.subjects.filter(s=>s.courseId!==id)}});setDc(null);setDs(null)}}/></div>
+   <div style=${{flex:1,minWidth:220}}><div className="mu text-xs mb-1 ml-1">Asignatura</div>${course?h`<${Pick} ph="Elige o crea una asignatura" items=${subs} value=${ds}
+     onSel=${setDs} onNew=${name=>{const id=uid();setDb(d=>({...d,subjects:[...d.subjects,{id,courseId:dc,name}]}));setDs(id)}}
+     onRen=${(id,name)=>setDb(d=>({...d,subjects:d.subjects.map(s=>s.id===id?{...s,name}:s)}))}
+     onDel=${id=>{setDb(d=>{const x=rmEx(d,d.exams.filter(e=>e.subjectId===id).map(e=>e.id));return{...x,subjects:x.subjects.filter(s=>s.id!==id)}});setDs(null)}}/>`:h`<div className="mu text-sm p-2">Primero elige un curso.</div>`}</div></div>
+  ${!db.courses.length&&h`<div className="card text-center py-12"><h1 className="text-3xl mb-2">Bienvenido a Aula Stats</h1><p className="mu">Registra notas de forma anónima, solo con el número de alumno.<br/>Empieza escribiendo el nombre de tu primer curso arriba.</p></div>`}
+  ${course&&!subject&&h`<div className="card text-center py-10 mu">Elige o crea una asignatura de ${course.name} para empezar a introducir notas.</div>`}
+  ${course&&subject&&h`<${Grid} db=${db} setDb=${setDb} course=${course} subject=${subject}/>`}</div>`}
+
+const Stat=({l,v})=>h`<div className="card" style=${{padding:16}}><div className="mu text-xs">${l}</div><div style=${{fontSize:26,fontWeight:300}}>${v}</div></div>`;
+const Chart=({t,ch,hgt=260})=>h`<div className="card"><h3 className="font-semibold mb-3">${t}</h3><${R.ResponsiveContainer} width="100%" height=${hgt}>${ch}<//></div>`;
+const Sel=({v,set,opts,all})=>h`<select className="in" value=${v} onChange=${e=>set(e.target.value)}>${opts.map(o=>h`<option key=${o[0]} value=${o[0]}>${o[1]}</option>`)}</select>`;
+
+function Panel({db,setDb}){
+ const[sc,setSc]=useState([]),[ss,setSs]=useState([]),[se,setSe]=useState([]),[view,setView]=useState(0),[vc,setVc]=useState(''),[vs,setVs]=useState(''),[ve,setVe]=useState('');
+ const tog=(a,fn,id)=>fn(a.includes(id)?a.filter(x=>x!==id):[...a,id]);
+ const th=db.th;
+ const infos=useMemo(()=>{const out=[];db.exams.forEach((e,idx)=>{const s=db.subjects.find(x=>x.id===e.subjectId),c=s&&db.courses.find(x=>x.id===s.courseId);if(!c)return;
+  if((sc.length&&!sc.includes(c.id))||(ss.length&&!ss.includes(s.id))||(se.length&&!se.includes(e.id)))return;
+  const g=db.grades[e.id]||{},v=[];for(let i=1;i<=c.n;i++){const p=parse(g[i],e.max);if(p.v!=null)v.push(p.v/e.max*10)}
+  out.push({e,s,c,v,tot:c.n,idx,label:s.name+' · '+e.name})});
+  return out.sort((a,b)=>((a.e.date||'9')+String(a.idx).padStart(4,'0')).localeCompare((b.e.date||'9')+String(b.idx).padStart(4,'0')))},[db,sc,ss,se]);
+ const S=arr=>stats(arr.flatMap(i=>i.v),th,arr.reduce((a,i)=>a+i.tot,0));
+ const all=S(infos);
+ const chip=(on,txt,fn,k)=>h`<button key=${k} className=${'btn s'+(on?' on':'')} style=${{padding:'5px 12px',fontSize:13}} onClick=${fn}>${txt}</button>`;
+ const subsF=db.subjects.filter(s=>!sc.length||sc.includes(s.courseId)),exF=db.exams.filter(e=>subsF.some(s=>s.id===e.subjectId)&&(!ss.length||ss.includes(e.subjectId)));
+ const cs=db.courses.filter(c=>infos.some(i=>i.c.id===c.id));
+ const cid=cs.find(c=>c.id===vc)?vc:(cs[0]&&cs[0].id);
+ const sNames=[...new Set(infos.map(i=>i.s.name.trim().toLowerCase()))],sn=sNames.includes(vs)?vs:sNames[0];
+ const eNames=[...new Set(infos.map(i=>i.e.name.trim().toLowerCase()))],en=eNames.includes(ve)?ve:eNames[0];
+ const views=['Dentro de un curso','Entre cursos','Mismo examen','Dificultad'];
+ let body=null;
+ if(!infos.length)body=h`<div className="card text-center py-12 mu">Todavía no hay datos que mostrar. Introduce notas en «Datos» o ajusta los filtros.</div>`;
+ else if(view===0){const ci=infos.filter(i=>i.c.id===cid),subsN=[...new Set(ci.map(i=>i.s.id))];
+  const dEx=ci.map(i=>({x:i.label,media:+(S([i]).mean||0).toFixed(2)})),dS=subsN.map(id=>{const a=ci.filter(i=>i.s.id===id);return{x:a[0].s.name,media:+(S(a).mean||0).toFixed(2)}}),
+  dEv=ci.map((i,k)=>({x:(i.e.date||('#'+(k+1))),media:+(S([i]).mean||0).toFixed(2),nombre:i.label}));
+  body=h`<div className="flex flex-col gap-4"><div><${Sel} v=${cid} set=${setVc} opts=${cs.map(c=>[c.id,c.name])}/></div>
+  <div className="grid md:grid-cols-2 gap-4">
+  <${Chart} t="Media por examen (sobre 10)" ch=${h`<${R.BarChart} data=${dEx}><${R.CartesianGrid} strokeDasharray="3 3" stroke="var(--ln)"/><${R.XAxis} dataKey="x" tick=${tk}/><${R.YAxis} domain=${[0,10]} tick=${tk}/><${R.Tooltip} contentStyle=${tt}/><${R.Bar} dataKey="media" name="Media" fill="#0071E3" radius=${[8,8,0,0]}/><//>`}/>
+  <${Chart} t="Media por asignatura (sobre 10)" ch=${h`<${R.BarChart} data=${dS}><${R.CartesianGrid} strokeDasharray="3 3" stroke="var(--ln)"/><${R.XAxis} dataKey="x" tick=${tk}/><${R.YAxis} domain=${[0,10]} tick=${tk}/><${R.Tooltip} contentStyle=${tt}/><${R.Bar} dataKey="media" name="Media" fill="#34C759" radius=${[8,8,0,0]}/><//>`}/>
+  <${Chart} t="Evolución de la media" ch=${h`<${R.LineChart} data=${dEv}><${R.CartesianGrid} strokeDasharray="3 3" stroke="var(--ln)"/><${R.XAxis} dataKey="x" tick=${tk}/><${R.YAxis} domain=${[0,10]} tick=${tk}/><${R.Tooltip} contentStyle=${tt}/><${R.Line} type="monotone" dataKey="media" name="Media" stroke="#0071E3" strokeWidth=${3} dot=${{r:5}}/><//>`}/>
+  <${Chart} t="Histograma de notas del curso" ch=${h`<${R.BarChart} data=${bins(ci.flatMap(i=>i.v))}><${R.CartesianGrid} strokeDasharray="3 3" stroke="var(--ln)"/><${R.XAxis} dataKey="t" tick=${tk}/><${R.YAxis} allowDecimals=${false} tick=${tk}/><${R.Tooltip} contentStyle=${tt}/><${R.Bar} dataKey="n" name="Alumnos" fill="#AF52DE" radius=${[8,8,0,0]}/><//>`}/></div></div>`}
+ else if(view===1){const rows=db.courses.map(c=>{const a=infos.filter(i=>i.c.id===c.id&&i.s.name.trim().toLowerCase()===sn);return a.length?{c,a,s:S(a)}:null}).filter(Boolean);
+  const dd=rows.map(r=>({x:r.c.name,media:+(r.s.mean||0).toFixed(2),aprobados:+(r.s.pass||0).toFixed(1)})),dist=bins([]).map((b,i)=>{const o={t:b.t};rows.forEach(r=>{const v=r.a.flatMap(x=>x.v);o[r.c.name]=v.length?+(bins(v)[i].n/v.length*100).toFixed(1):0});return o});
+  body=h`<div className="flex flex-col gap-4"><div><${Sel} v=${sn} set=${setVs} opts=${sNames.map(x=>[x,x.charAt(0).toUpperCase()+x.slice(1)])}/></div>
+  <div className="grid md:grid-cols-2 gap-4"><${Chart} t="Media (sobre 10) y % de aprobados por curso" ch=${h`<${R.BarChart} data=${dd}><${R.CartesianGrid} strokeDasharray="3 3" stroke="var(--ln)"/><${R.XAxis} dataKey="x" tick=${tk}/><${R.YAxis} tick=${tk}/><${R.Tooltip} contentStyle=${tt}/><${R.Legend}/><${R.Bar} dataKey="media" name="Media" fill="#0071E3" radius=${[8,8,0,0]}/><${R.Bar} dataKey="aprobados" name="% aprobados" fill="#34C759" radius=${[8,8,0,0]}/><//>`}/>
+  <${Chart} t="Distribución de notas (% de presentados)" ch=${h`<${R.LineChart} data=${dist}><${R.CartesianGrid} strokeDasharray="3 3" stroke="var(--ln)"/><${R.XAxis} dataKey="t" tick=${tk}/><${R.YAxis} tick=${tk}/><${R.Tooltip} contentStyle=${tt}/><${R.Legend}/>${rows.map((r,i)=>h`<${R.Line} key=${r.c.id} type="monotone" dataKey=${r.c.name} stroke=${COL[i%6]} strokeWidth=${2.5}/>`)}<//>`}/></div></div>`}
+ else if(view===2){const rows=infos.filter(i=>i.e.name.trim().toLowerCase()===en).map(i=>({i,s:S([i])}));
+  const dd=rows.map(r=>({x:r.i.c.name+' · '+r.i.s.name,Media:+(r.s.mean||0).toFixed(2),Mediana:+(r.s.med||0).toFixed(2),Máxima:+(r.s.max||0).toFixed(2),Mínima:+(r.s.min||0).toFixed(2)}));
+  body=h`<div className="flex flex-col gap-4"><div><${Sel} v=${en} set=${setVe} opts=${eNames.map(x=>[x,x.charAt(0).toUpperCase()+x.slice(1)])}/></div>
+  <${Chart} t="Mismo examen en distintos cursos (sobre 10)" ch=${h`<${R.BarChart} data=${dd}><${R.CartesianGrid} strokeDasharray="3 3" stroke="var(--ln)"/><${R.XAxis} dataKey="x" tick=${tk}/><${R.YAxis} domain=${[0,10]} tick=${tk}/><${R.Tooltip} contentStyle=${tt}/><${R.Legend}/>${['Media','Mediana','Máxima','Mínima'].map((k,i)=>h`<${R.Bar} key=${k} dataKey=${k} fill=${COL[i]} radius=${[6,6,0,0]}/>`)}<//>`}/>
+  <div className="card" style=${{overflowX:'auto'}}><table className="w-full text-sm"><thead><tr className="mu text-xs">${['Curso · asignatura','Present.','Media','Mediana','Máx.','Mín.','% aprob.'].map(x=>h`<th key=${x} className="p-2 text-left">${x}</th>`)}</tr></thead>
+  <tbody>${rows.map(r=>h`<tr key=${r.i.e.id}><td className="p-2">${r.i.c.name} · ${r.i.s.name}</td><td>${r.s.n}</td><td>${f(r.s.mean)}</td><td>${f(r.s.med)}</td><td>${f(r.s.max)}</td><td>${f(r.s.min)}</td><td>${f(r.s.pass)}%</td></tr>`)}</tbody></table></div></div>`}
+ else{const rows=infos.map(i=>({i,s:S([i])})).filter(r=>r.s.n).sort((a,b)=>a.s.mean-b.s.mean),dd=rows.map(r=>({x:r.i.c.name+' · '+r.i.label,media:+r.s.mean.toFixed(2)}));
+  body=h`<div className="flex flex-col gap-4"><${Chart} hgt=${Math.max(240,rows.length*38)} t="Exámenes de más difícil a más fácil (media sobre 10)" ch=${h`<${R.BarChart} layout="vertical" data=${dd}><${R.CartesianGrid} strokeDasharray="3 3" stroke="var(--ln)"/><${R.XAxis} type="number" domain=${[0,10]} tick=${tk}/><${R.YAxis} type="category" dataKey="x" width=${150} tick=${tk}/><${R.Tooltip} contentStyle=${tt}/><${R.Bar} dataKey="media" name="Media" fill="#FF9F0A" radius=${[0,8,8,0]}/><//>`}/>
+  <div className="card" style=${{overflowX:'auto'}}><table className="w-full text-sm"><thead><tr className="mu text-xs">${['#','Examen','Media /10','% aprob.','Present.'].map(x=>h`<th key=${x} className="p-2 text-left">${x}</th>`)}</tr></thead><tbody>${rows.map((r,k)=>h`<tr key=${r.i.e.id}><td className="p-2">${k+1}</td><td>${r.i.c.name} · ${r.i.label}</td><td>${f(r.s.mean)}</td><td>${f(r.s.pass)}%</td><td>${r.s.n}</td></tr>`)}</tbody></table></div></div>`}
+ return h`<div className="flex flex-col gap-4">
+  <div className="card flex flex-col gap-3">
+   <div className="flex flex-wrap gap-2 items-center"><span className="mu text-xs w-16">Cursos</span>${db.courses.map(c=>chip(sc.includes(c.id),c.name,()=>tog(sc,setSc,c.id),c.id))}</div>
+   <div className="flex flex-wrap gap-2 items-center"><span className="mu text-xs w-16">Asignaturas</span>${subsF.map(s=>chip(ss.includes(s.id),s.name+(sc.length!==1?' ('+db.courses.find(c=>c.id===s.courseId).name+')':''),()=>tog(ss,setSs,s.id),s.id))}</div>
+   <div className="flex flex-wrap gap-2 items-center"><span className="mu text-xs w-16">Exámenes</span>${exF.map(e=>chip(se.includes(e.id),e.name,()=>tog(se,setSe,e.id),e.id))}</div>
+   <div className="flex items-center gap-2 text-sm"><span className="mu">Aprobado desde</span><input className="in text-center" style=${{width:64}} value=${th} onChange=${e=>{const v=Number(e.target.value.replace(',','.'));setDb(d=>({...d,th:isFinite(v)?Math.min(10,Math.max(0,v)):5}))}}/><span className="mu">sobre 10 (las notas se normalizan según la nota máxima de cada examen)</span></div></div>
+  ${infos.length>0&&h`<div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+   <${Stat} l="Media" v=${f(all.mean)}/><${Stat} l="Mediana" v=${f(all.med)}/><${Stat} l="Moda" v=${all.mode||'—'}/><${Stat} l="Desv. típica" v=${f(all.sd)}/>
+   <${Stat} l="Máxima" v=${f(all.max)}/><${Stat} l="Mínima" v=${f(all.min)}/><${Stat} l="Rango" v=${f(all.range)}/><${Stat} l="Cuartiles Q1 · Q3" v=${f(all.q1)+' · '+f(all.q3)}/>
+   <${Stat} l="Aprobados" v=${f(all.pass)+'%'}/><${Stat} l="Suspensos" v=${f(all.fail)+'%'}/><${Stat} l="Presentados" v=${all.n}/><${Stat} l="No presentados" v=${all.np}/></div>
+   <${Chart} t="Distribución por tramos (nº de alumnos)" hgt=${200} ch=${h`<${R.BarChart} data=${bins(infos.flatMap(i=>i.v))}><${R.CartesianGrid} strokeDasharray="3 3" stroke="var(--ln)"/><${R.XAxis} dataKey="t" tick=${tk}/><${R.YAxis} allowDecimals=${false} tick=${tk}/><${R.Tooltip} contentStyle=${tt}/><${R.Bar} dataKey="n" name="Alumnos" fill="#0071E3" radius=${[8,8,0,0]}/><//>`}/>`}
+  <div className="flex flex-wrap gap-2">${views.map((v,i)=>chip(view===i,v,()=>setView(i),v))}</div>${body}</div>`}
+
+function Backup({db,setDb,close}){
+ const[txt,setTxt]=useState(''),[msg,setMsg]=useState('');
+ const csv=()=>{const L=['curso;asignatura;examen;fecha;nota_max;alumno;nota'];db.exams.forEach(e=>{const s=db.subjects.find(x=>x.id===e.subjectId),c=s&&db.courses.find(x=>x.id===s.courseId);if(!c)return;const g=db.grades[e.id]||{};for(let i=1;i<=c.n;i++)L.push([c.name,s.name,e.name,e.date||'',String(e.max).replace('.',','),i,String(g[i]==null?'':g[i]).replace('.',',')].join(';'))});return L.join('\n')};
+ const imp=()=>{try{const d=JSON.parse(txt);if(!d.courses||!d.exams)throw 0;setDb({...empty,...d});setMsg('Copia importada correctamente.')}catch(e){setMsg('No he podido leer ese JSON. Revisa que sea una copia exportada desde Aula Stats.')}};
+ return h`<div className="card mb-4"><div className="flex flex-wrap gap-2 items-center mb-3"><h3 className="font-semibold flex-1">Copias de seguridad y exportación</h3><button className="btn s" onClick=${close}>Cerrar</button></div>
+  <p className="mu text-sm mb-3">Exporta una copia antes de cerrar la página: aquí no se pueden descargar archivos, así que copia el texto y guárdalo (Notas, un correo, un documento…). Para Excel, usa el CSV y pégalo en una hoja.</p>
+  <div className="flex flex-wrap gap-2 mb-3"><button className="btn" onClick=${()=>{setTxt(JSON.stringify(db));setMsg('Copia JSON lista: pulsa «Copiar».')}}>Exportar copia (JSON)</button><button className="btn s" onClick=${()=>{setTxt(csv());setMsg('CSV (separado por «;») listo.')}}>Exportar notas (CSV)</button><button className="btn s" onClick=${async()=>{try{await navigator.clipboard.writeText(txt);setMsg('Copiado al portapapeles.')}catch(e){setMsg('Selecciona el texto y cópialo manualmente.')}}}>Copiar</button><button className="btn s" onClick=${imp}>Importar copia (JSON)</button></div>
+  <textarea className="in w-full" rows="6" value=${txt} onChange=${e=>setTxt(e.target.value)} placeholder="Pega aquí una copia JSON para importarla" style=${{fontFamily:'ui-monospace,monospace',fontSize:12}}></textarea><p className="text-sm mt-2" style=${{color:'var(--ac)'}}>${msg}</p></div>`}
+
+function App(){
+ const[db,setDb]=useState(empty),[tab,setTab]=useState(0),[ready,setReady]=useState(false),[sv,setSv]=useState(''),[io,setIo]=useState(false);
+ useEffect(()=>{try{const r=localStorage.getItem(KEY);if(r)setDb({...empty,...JSON.parse(r)})}catch(e){}setReady(true)},[]);
+ useEffect(()=>{if(!ready)return;const t=setTimeout(()=>{try{localStorage.setItem(KEY,JSON.stringify(db));setSv('Guardado automáticamente')}catch(e){setSv('Solo en memoria: exporta una copia')}},400);return()=>clearTimeout(t)},[db,ready]);
+ return h`<div><div className="nav"><div className="flex items-center gap-3 flex-wrap" style=${{maxWidth:1100,margin:'0 auto',padding:'12px 20px'}}>
+  <span style=${{fontSize:20,fontWeight:600,letterSpacing:'-.02em'}}>Aula Stats</span>
+  <div className="flex gap-2 ml-2">${['Datos','Panel'].map((t,i)=>h`<button key=${t} className=${'btn s'+(tab===i?' on':'')} onClick=${()=>setTab(i)}>${t}</button>`)}</div>
+  <span className="flex-1"></span><span className="mu text-xs">${sv}</span><button className="btn s" onClick=${()=>setIo(!io)}>Copias</button></div></div>
+  <main style=${{maxWidth:1100,margin:'0 auto',padding:'28px 20px 60px'}}>
+   <h1 className="text-4xl md:text-5xl mb-6">${tab?'Panel de control':'Tus notas, en privado'}</h1>
+   ${io&&h`<${Backup} db=${db} setDb=${setDb} close=${()=>setIo(false)}/>`}
+   ${tab?h`<${Panel} db=${db} setDb=${setDb}/>`:h`<${Data} db=${db} setDb=${setDb}/>`}
+   <p className="mu text-xs mt-8 text-center">Solo números de alumno, nunca nombres. Tus datos se guardan en este navegador; exporta una copia (JSON) de vez en cuando.</p></main></div>`}
+ReactDOM.createRoot(document.getElementById('root')).render(h`<${App}/>`);
+</script>
+</body>
+</html>
